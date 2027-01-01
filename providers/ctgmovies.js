@@ -203,7 +203,7 @@ function makeStreams(links, title, year) {
     const source = String(link.group_source || link.source_display || 'Source').slice(0, 60);
     streams.push({
       name: `CTGMovies · ${quality} · ${langLabel}`,
-      title: `${title}${year ? ` (${year})` : ''}\\n${source}`,
+      title: `${title}${year ? ` (${year})` : ''}\n${source}`,
       url,
       provider: 'ctgmovies',
       behaviorHints: {
