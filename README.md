@@ -1,67 +1,64 @@
-# Nuvio → Stremio Bridge (adapter scaffold)
+# Nuvio → Stremio Bridge
 
-This is a **working Stremio addon host**, not an automatic converter of Nuvio plugins.
-It exposes the Stremio `stream` resource and loads only provider adapters that you
-explicitly configure. Provider-specific search/extraction code still has to be
-implemented and tested separately.
+This project is a Stremio addon host and a tracked registry for the Nuvio All-in-One provider collection.
 
-## Requirements
+## Important status
 
-- Node.js 20+
-- A cloud host that runs a persistent Node/Docker web service
-- Provider adapters for sources you are authorized to access and redistribute
+The upstream Nuvio manifest currently lists 66 providers. Their metadata is recorded in `providers/registry.json`. **Registry entries are not working Stremio adapters.** Nuvio providers use provider-specific search, mapping, extraction, and sometimes app-specific runtime logic. Each one must be ported and tested before it can return playable Stremio streams.
 
-## Run locally
+At this stage, the repository contains the adapter host and provider inventory, not 66 completed integrations. A provider is considered installed only when a matching `providers/<id>.js` adapter exists and exports `getStreams(context)`.
+
+## Adapter contract
+
+Each adapter exports:
+
+```js
+async function getStreams(context) {
+  // context.type: "movie" or "series"
+  // context.id: Stremio ID, commonly an IMDb ID with optional episode info
+  // context.extra: Stremio request extras
+  return [
+    {
+      name: "Provider name",
+      title: "1080p",
+      url: "https://example.invalid/path/to/stream.m3u8"
+    }
+  ];
+}
+module.exports = { getStreams };
+```
+
+Only resolved HTTP(S) media URLs are passed back to Stremio. A provider returning a webpage, an unresolved embed, or a download page is not a playable stream.
+
+## Configure adapters
+
+Set the Render environment variable `PROVIDERS` to a comma-separated list of adapter IDs that actually exist, for example:
+
+```
+PROVIDERS=example
+```
+
+Do not enable IDs just because they appear in the registry. Missing adapters are skipped and logged.
+
+## Validate
+
+Run:
 
 ```bash
 npm install
-cp .env.example .env
-# Edit PROVIDERS to list adapter filenames, e.g. PROVIDERS=example,another
-npm start
+npm run check
 ```
 
-Open `http://localhost:7000/manifest.json` and install that URL in Stremio.
-The example adapter intentionally returns no streams.
+The check reports the registry size, adapter files present, and how many provider adapters remain to be ported.
 
-## Add an adapter
+## Deploy
 
-1. Copy `providers/adapter-template.js` to `providers/<id>.js`.
-2. Implement and export `async function getStreams(context)`.
-3. Return only resolved HTTP(S) media URLs, with optional title/name/description.
-4. Set `PROVIDERS=<id>` (comma-separated for multiple adapters).
-5. Restart and test against known titles and episodes.
+The Render service uses the repository's Dockerfile and `render.yaml`. After a deployment, verify:
 
-The adapter receives a Stremio IMDb ID and the request type. A provider may need
-an IMDb-to-provider lookup, episode mapping, source extraction, request headers,
-and subtitle handling. Those are provider-specific and cannot be inferred from
-the Nuvio manifest alone.
+- `https://YOUR-SERVICE.onrender.com/manifest.json` returns the Stremio manifest.
+- The Render logs show which adapter IDs are enabled.
+- Stremio requests for a known title produce streams only when a real adapter is installed and configured.
 
-## Deploy to Render
+## Compatibility and security
 
-1. Push this project to a GitHub repository you control.
-2. In Render, create **New → Blueprint** and select the repository.
-3. Render reads `render.yaml` and builds the Docker service.
-4. In the service environment, set `PROVIDERS` to your chosen adapter IDs.
-5. After deployment, open `https://YOUR-SERVICE.onrender.com/manifest.json`.
-6. In Stremio, choose **Add addon** and paste that manifest URL.
-
-Use a persistent web service, not a static-site deployment. The public URL is
-reachable by anyone who obtains it; do not add private credentials to source
-control. For a private/personal deployment, add authentication or a secret URL
-path before sharing the endpoint. Do not publish it in an addon catalog.
-
-## Current limitations
-
-- No Nuvio provider code is bundled or copied.
-- The placeholder adapter returns no streams.
-- Catalog/search and subtitle resources are not implemented.
-- Some Nuvio providers may depend on React Native APIs, app-specific storage,
-  device fingerprints, or native extractors and may need a substantial rewrite.
-- Stremio can play only media URLs and formats its player supports; a provider
-  returning a webpage is not enough.
-
-## Protocol and SDK
-
-Built on the official `stremio-addon-sdk`. See:
-https://stremio.github.io/stremio-addon-sdk/
-https://stremio.github.io/stremio-addon-sdk/protocol.html
+Some Nuvio providers may rely on mobile-only APIs, cookies, tokens, device state, or provider-specific extractors. These require individual compatibility work and must not be guessed from the manifest. Keep credentials in Render environment variables, never in Git. Do not bypass DRM, authentication, or access controls. Use only sources you are authorized to access.
