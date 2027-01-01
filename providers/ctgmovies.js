@@ -1,25 +1,81 @@
 'use strict';
 
 // CTGMovies adapter for the Nuvio Bridge.
-// Uses TMDB's public find endpoint to map Stremio IMDb IDs, then CTGMovies' JSON API.
+// Tries the same API hosts and request headers used by the Nuvio provider.
 const TMDB_BASE = 'https://api.themoviedb.org/3';
-const CTG_API = 'https://cockpit.103.109.92.178.nip.io/api/v1';
+const CTG_API_HOSTS = [
+  'https://cockpit.103.109.92.178.nip.io/api/v1',
+  'https://ctgmovies.com/api/v1'
+];
 const CTG_SITE = 'https://ctgmovies.com';
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
-const TIMEOUT_MS = 12000;
+const TIMEOUT_MS = 15000;
 
-async function getJson(url, headers = {}) {
-  const response = await fetch(url, {
-    headers: {
-      'User-Agent': USER_AGENT,
-      'Accept': 'application/json',
-      'Accept-Language': 'en',
-      ...headers
-    },
-    signal: AbortSignal.timeout(TIMEOUT_MS)
-  });
-  if (!response.ok) throw new Error(`HTTP ${response.status} from ${new URL(url).host}`);
-  return response.json();
+function errorSummary(error) {
+  const cause = error && error.cause;
+  const details = [
+    error?.name,
+    error?.message,
+    cause?.code,
+    cause?.message
+  ].filter(Boolean);
+  return details.join(' | ').slice(0, 300);
+}
+
+async function getJsonFromHost(base, path, params = {}) {
+  const url = new URL(base + path);
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') {
+      url.searchParams.set(key, String(value));
+    }
+  }
+
+  let lastError;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        headers: {
+          'User-Agent': USER_AGENT,
+          'Accept': 'application/json, text/plain, */*',
+          'Accept-Language': 'en-US,en;q=0.9',
+          'Referer': CTG_SITE + '/',
+          'Origin': CTG_SITE
+        },
+        signal: AbortSignal.timeout(TIMEOUT_MS)
+      });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} from ${url.host}`);
+      }
+      const body = await response.text();
+      try {
+        return JSON.parse(body);
+      } catch {
+        throw new Error(`Non-JSON response from ${url.host}: ${body.slice(0, 120)}`);
+      }
+    } catch (error) {
+      lastError = error;
+      if (attempt === 0 && (!error.message.startsWith('HTTP 4') || error.message.startsWith('HTTP 429'))) {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        continue;
+      }
+      break;
+    }
+  }
+  throw lastError;
+}
+
+async function apiGet(path, params = {}) {
+  const failures = [];
+  for (const base of CTG_API_HOSTS) {
+    try {
+      return await getJsonFromHost(base, path, params);
+    } catch (error) {
+      const message = errorSummary(error);
+      failures.push(`${new URL(base).host}: ${message}`);
+      console.warn(`[CTGMovies] ${path} via ${new URL(base).host} failed: ${message}`);
+    }
+  }
+  throw new Error(failures.join(' || ') || 'All CTG API hosts failed');
 }
 
 function parseStremioId(context) {
@@ -32,18 +88,22 @@ function parseStremioId(context) {
 }
 
 async function getTmdbItem(imdbId, type, apiKey) {
-  if (!/^tt\d+$/.test(imdbId)) throw new Error('Expected an IMDb ID');
+  if (!/^tt\\d+$/.test(imdbId)) throw new Error('Expected an IMDb ID');
   const url = new URL(`${TMDB_BASE}/find/${encodeURIComponent(imdbId)}`);
   url.searchParams.set('api_key', apiKey);
   url.searchParams.set('external_source', 'imdb_id');
-  const data = await getJson(url.toString());
+  const data = await getJsonFromHost(TMDB_BASE, `/find/${encodeURIComponent(imdbId)}`, {
+    api_key: apiKey,
+    external_source: 'imdb_id'
+  });
   const list = type === 'series' ? data.tv_results : data.movie_results;
   const item = Array.isArray(list) ? list[0] : null;
   if (!item) return null;
+  const date = type === 'series' ? item.first_air_date : item.release_date;
   return {
     id: item.id,
     title: type === 'series' ? (item.name || item.original_name) : (item.title || item.original_title),
-    year: Number(String(type === 'series' ? item.first_air_date : item.release_date).slice(0, 4)) || null
+    year: Number(String(date || '').slice(0, 4)) || null
   };
 }
 
@@ -74,18 +134,15 @@ function toCatalogItem(item, kind) {
   return { id: String(id), title: String(title), year, kind, itemType };
 }
 
-async function searchCtg(title, requestedType) {
-  const routes = requestedType === 'series'
-    ? ['tv', 'anime']
-    : ['movies', 'anime'];
+async function searchCtg(title) {
+  // Nuvio searches all three catalog endpoints regardless of the Stremio type.
+  const routes = ['movies', 'tv', 'anime'];
   const responses = await Promise.all(routes.map(async route => {
-    const url = new URL(`${CTG_API}/${route}`);
-    url.searchParams.set('search', title);
     try {
-      const data = await getJson(url.toString(), { Referer: `${CTG_SITE}/` });
+      const data = await apiGet(`/${route}`, { search: title });
       return resultItems(data).map(item => toCatalogItem(item, route)).filter(Boolean);
     } catch (error) {
-      console.warn(`[CTGMovies] search /${route} failed: ${error.message}`);
+      console.warn(`[CTGMovies] search /${route} failed on every host: ${errorSummary(error)}`);
       return [];
     }
   }));
@@ -113,14 +170,13 @@ function chooseMatch(items, tmdb, requestedType) {
 
 async function getDetail(item) {
   const route = item.kind === 'movies' ? 'movies' : item.kind === 'tv' ? 'tv' : 'anime';
-  const url = `${CTG_API}/${route}/${encodeURIComponent(item.id)}`;
-  return getJson(url, { Referer: `${CTG_SITE}/` });
+  return apiGet(`/${route}/${encodeURIComponent(item.id)}`);
 }
 
 function streamUrl(value) {
   if (typeof value !== 'string' || !value.trim()) return null;
   try {
-    const url = new URL(value.trim(), `${CTG_SITE}/`);
+    const url = new URL(value.trim(), CTG_SITE + '/');
     return /^https?:$/.test(url.protocol) ? url.toString() : null;
   } catch {
     return null;
@@ -147,14 +203,15 @@ function makeStreams(links, title, year) {
     const source = String(link.group_source || link.source_display || 'Source').slice(0, 60);
     streams.push({
       name: `CTGMovies · ${quality} · ${langLabel}`,
-      title: `${title}${year ? ` (${year})` : ''}\n${source}`,
+      title: `${title}${year ? ` (${year})` : ''}\\n${source}`,
       url,
       provider: 'ctgmovies',
       behaviorHints: {
         proxyHeaders: {
           request: {
             'User-Agent': USER_AGENT,
-            'Referer': `${CTG_SITE}/`
+            'Referer': CTG_SITE + '/',
+            'Origin': CTG_SITE
           }
         }
       }
@@ -176,12 +233,15 @@ async function getStreams(context) {
 
   try {
     const tmdb = await getTmdbItem(imdbId, type, apiKey);
-    if (!tmdb?.title) return [];
+    if (!tmdb?.title) {
+      console.log(`[CTGMovies] TMDB did not map IMDb ID ${imdbId}`);
+      return [];
+    }
 
-    const catalog = await searchCtg(tmdb.title, type);
+    const catalog = await searchCtg(tmdb.title);
     const match = chooseMatch(catalog, tmdb, type);
     if (!match) {
-      console.log(`[CTGMovies] no title match for ${tmdb.title}`);
+      console.log(`[CTGMovies] no title match for ${tmdb.title}; catalog candidates: ${catalog.length}`);
       return [];
     }
 
@@ -197,9 +257,11 @@ async function getStreams(context) {
     } else {
       links = detail?.links || [];
     }
-    return makeStreams(links, tmdb.title, tmdb.year);
+    const streams = makeStreams(links, tmdb.title, tmdb.year);
+    console.log(`[CTGMovies] ${tmdb.title}: matched ${match.kind}/${match.id}, ${streams.length} stream(s)`);
+    return streams;
   } catch (error) {
-    console.warn(`[CTGMovies] adapter failed: ${error.message}`);
+    console.warn(`[CTGMovies] adapter failed: ${errorSummary(error)}`);
     return [];
   }
 }
