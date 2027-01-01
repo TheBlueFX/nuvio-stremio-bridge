@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: nuvio-stremio-bridge
+    runtime: docker
+    plan: free
+    healthCheckPath: /
+    envVars:
+      - key: PROVIDERS
+        value: example

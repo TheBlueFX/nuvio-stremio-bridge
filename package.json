@@ -1,0 +1,17 @@
+{
+  "name": "nuvio-stremio-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A Stremio stream addon with pluggable, explicitly authorized provider adapters.",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "check": "node --check src/server.js && node --check src/providers.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "stremio-addon-sdk": "^1.6.10"
+  }
+}
