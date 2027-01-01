@@ -88,7 +88,7 @@ function parseStremioId(context) {
 }
 
 async function getTmdbItem(imdbId, type, apiKey) {
-  if (!/^tt\\d+$/.test(imdbId)) throw new Error('Expected an IMDb ID');
+  if (!/^tt\d+$/.test(imdbId)) throw new Error('Expected an IMDb ID');
   const url = new URL(`${TMDB_BASE}/find/${encodeURIComponent(imdbId)}`);
   url.searchParams.set('api_key', apiKey);
   url.searchParams.set('external_source', 'imdb_id');
