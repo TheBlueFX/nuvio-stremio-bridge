@@ -130,7 +130,7 @@ function resultItems(payload) {
 function toCatalogItem(item, kind) {
   if (!item || typeof item !== 'object') return null;
   const title = item.title || item.name || item.english_title;
-  const id = item.slug || item.id || item._id;
+  const id = item.id || item._id || item.slug;
   if (!title || !id) return null;
   const itemType = kind === 'movies' ? 'movie' : kind === 'tv' ? 'series' : 'anime';
   const year = Number(item.year || String(item.release_date || item.first_air_date || '').slice(0, 4)) || null;
