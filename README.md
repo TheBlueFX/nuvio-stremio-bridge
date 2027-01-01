@@ -62,3 +62,16 @@ The Render service uses the repository's Dockerfile and `render.yaml`. After a d
 ## Compatibility and security
 
 Some Nuvio providers may rely on mobile-only APIs, cookies, tokens, device state, or provider-specific extractors. These require individual compatibility work and must not be guessed from the manifest. Keep credentials in Render environment variables, never in Git. Do not bypass DRM, authentication, or access controls. Use only sources you are authorized to access.
+
+## CTGMovies adapter (initial)
+
+The first CTGMovies adapter is in `providers/ctgmovies.js`. It maps Stremio IMDb IDs through TMDB's `/find/{imdb_id}` endpoint, searches CTGMovies, and returns HTTP(S) stream URLs for the selected movie or episode.
+
+Configure these Render environment variables:
+
+- `PROVIDERS=ctgmovies`
+- `TMDB_API_KEY` = your own TMDB API key
+
+Do not commit the TMDB key to GitHub or paste it into chat. In Render, open your service, choose **Environment**, add/update the variables, save, and redeploy.
+
+This is an initial adapter, not yet a verified guarantee that CTGMovies is returning playable sources. The upstream API can change, and a title can fail to match. Check the Render logs for `[CTGMovies]` messages while testing. Series requests require Stremio to send season and episode numbers in the standard series ID or extra fields.
