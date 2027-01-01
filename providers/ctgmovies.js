@@ -4,6 +4,9 @@
 // Tries the same API hosts and request headers used by the Nuvio provider.
 const TMDB_BASE = 'https://api.themoviedb.org/3';
 const CTG_API_HOSTS = [
+  // Public mobile mirror is reachable from cloud hosts; prefer it over the
+  // Cockpit/BDIX endpoint, which may time out outside the local ISP network.
+  'https://mobile.ctgmovies.com/api/v1',
   'https://cockpit.103.109.92.178.nip.io/api/v1',
   'https://ctgmovies.com/api/v1'
 ];
