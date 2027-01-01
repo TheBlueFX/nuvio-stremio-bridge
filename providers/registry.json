@@ -513,7 +513,7 @@
       ],
       "enabledUpstream": true,
       "hasSettings": true,
-      "adapterStatus": "not-ported"
+      "adapterStatus": "initial-adapter"
     },
     {
       "id": "dahmermovies",
