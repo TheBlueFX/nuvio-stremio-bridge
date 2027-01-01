@@ -4,6 +4,9 @@
 // Tries the same API hosts and request headers used by the Nuvio provider.
 const TMDB_BASE = 'https://api.themoviedb.org/3';
 const CTG_API_HOSTS = [
+  // Public mobile mirror is reachable from cloud hosts; prefer it over the
+  // Cockpit/BDIX endpoint, which may time out outside the local ISP network.
+  'https://mobile.ctgmovies.com/api/v1',
   'https://cockpit.103.109.92.178.nip.io/api/v1',
   'https://ctgmovies.com/api/v1'
 ];
@@ -127,7 +130,7 @@ function resultItems(payload) {
 function toCatalogItem(item, kind) {
   if (!item || typeof item !== 'object') return null;
   const title = item.title || item.name || item.english_title;
-  const id = item.slug || item.id || item._id;
+  const id = item.id || item._id || item.slug;
   if (!title || !id) return null;
   const itemType = kind === 'movies' ? 'movie' : kind === 'tv' ? 'series' : 'anime';
   const year = Number(item.year || String(item.release_date || item.first_air_date || '').slice(0, 4)) || null;
